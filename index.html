@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>¡Feliz Año Nuevo 2027! - darkmich</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #05050c;
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .controles {
+      position: fixed;
+      top: 15px;
+      right: 15px;
+      display: flex;
+      gap: 10px;
+      z-index: 10;
+    }
+    button {
+      background: rgba(255, 215, 0, 0.15);
+      border: 1px solid rgba(255, 215, 0, 0.5);
+      color: #ffd700;
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      cursor: pointer;
+      backdrop-filter: blur(5px);
+      transition: all 0.2s;
+    }
+    button:hover {
+      background: rgba(255, 215, 0, 0.3);
+      transform: scale(1.05);
+    }
+    button.grabando {
+      background: rgba(255, 40, 40, 0.75);
+      border-color: #ff6b6b;
+      color: #fff;
+      animation: pulso 1.2s infinite;
+    }
+    @keyframes pulso {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.6; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="controles">
+    <button id="btnAudio">🔊 Sonido: ON</button>
+    <button id="btnReiniciar">🔄 Reiniciar</button>
+    <button id="btnGrabar">⏺️ Grabar Video</button>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const btnAudio = document.getElementById('btnAudio');
+    const btnReiniciar = document.getElementById('btnReiniciar');
+    const btnGrabar = document.getElementById('btnGrabar');
+
+    let W, H;
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let audioCtx = null;
+    let audioEnabled = true;
+
+    function initAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playLaunchSound() {
+      if (!audioEnabled) return;
+      initAudio();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(180, audioCtx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(650, audioCtx.currentTime + 0.6);
+      gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.6);
+    }
+
+    function playExplosionSound(isSpecial = false) {
+      if (!audioEnabled) return;
+      initAudio();
+      const duration = isSpecial ? 1.4 : 0.9;
+      const bufferSize = audioCtx.sampleRate * duration;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * (isSpecial ? 0.35 : 0.2)));
+      }
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(isSpecial ? 900 : 700, audioCtx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + duration);
+
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(isSpecial ? 0.35 : 0.22, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      noise.start();
+    }
+
+    let rockets = [];
+    let particles = [];
+    let magicDust = [];
+
+    for (let i = 0; i < 35; i++) {
+      magicDust.push({
+        offsetX: (Math.random() - 0.5) * 260,
+        offsetY: (Math.random() - 0.5) * 40,
+        size: Math.random() * 2.5 + 0.8,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.03 + Math.random() * 0.04
+      });
+    }
+
+    function sampleTextPoints(text, fontSize) {
+      const off = document.createElement('canvas');
+      off.width = 400;
+      off.height = 400;
+      const octx = off.getContext('2d');
+      octx.fillStyle = '#fff';
+      octx.font = `bold ${fontSize}px system-ui, sans-serif`;
+      octx.textAlign = 'center';
+      octx.textBaseline = 'middle';
+      octx.fillText(text, 200, 200);
+
+      const img = octx.getImageData(0, 0, 400, 400).data;
+      const pts = [];
+      const step = 4;
+      for (let y = 0; y < 400; y += step) {
+        for (let x = 0; x < 400; x += step) {
+          if (img[(y * 400 + x) * 4 + 3] > 128) {
+            pts.push({ x: x - 200, y: y - 200 });
+          }
+        }
+      }
+      return pts;
+    }
+
+    function getMikuHeadPoints() {
+      const pts = [];
+      const addArc = (cx, cy, rx, ry, start, end, step, color) => {
+        for (let a = start; a <= end; a += step) {
+          pts.push({ x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry, color });
+        }
+      };
+      const addLine = (x1, y1, x2, y2, steps, color) => {
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          pts.push({ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t, color });
+        }
+      };
+
+      const cyan = '#00f5d4';
+      const darkCyan = '#00bbf9';
+      const skin = '#ffe5d9';
+      const pink = '#ff4d6d';
+
+      addArc(0, -5, 42, 46, 0.15 * Math.PI, 0.85 * Math.PI, 0.08, skin);
+      addArc(0, -12, 48, 46, Math.PI, Math.PI * 2, 0.07, cyan);
+      addLine(-35, -15, -18, 5, 8, cyan);
+      addLine(-18, 5, 0, -10, 8, cyan);
+      addLine(0, -10, 18, 5, 8, cyan);
+      addLine(18, 5, 35, -15, 8, cyan);
+
+      addLine(-46, -28, -36, -18, 5, pink);
+      addLine(46, -28, 36, -18, 5, pink);
+
+      for (let t = 0; t <= 1; t += 0.035) {
+        const y = -22 + t * 130;
+        const spread = Math.sin(t * Math.PI * 0.8) * 35;
+        pts.push({ x: -46 - spread, y, color: cyan });
+        pts.push({ x: -54 - spread, y: y + 4, color: darkCyan });
+        pts.push({ x: 46 + spread, y, color: cyan });
+        pts.push({ x: 54 + spread, y: y + 4, color: darkCyan });
+      }
+
+      addArc(-17, 6, 7, 9, 0, Math.PI * 2, 0.35, '#00f5d4');
+      addArc(17, 6, 7, 9, 0, Math.PI * 2, 0.35, '#00f5d4');
+      pts.push({ x: -17, y: 4, color: '#ffffff' });
+      pts.push({ x: 17, y: 4, color: '#ffffff' });
+
+      addArc(0, 21, 9, 5, 0.2 * Math.PI, 0.8 * Math.PI, 0.25, pink);
+
+      return pts;
+    }
+
+    function getGlassesPoints() {
+      const pts = [];
+      const gold = '#ffd700';
+      const sparkle = '#ffffff';
+      const addLine = (x1, y1, x2, y2, steps, color) => {
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          pts.push({ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t, color });
+        }
+      };
+
+      const drawGlass = (cx, cy, angle) => {
+        const cos = Math.cos(angle), sin = Math.sin(angle);
+        const rot = (x, y) => ({
+          x: cx + x * cos - y * sin,
+          y: cy + x * sin + y * cos
+        });
+        const localLines = [
+          [-16, -45, 16, -45],
+          [-16, -45, -12, 0],
+          [16, -45, 12, 0],
+          [-12, 0, 12, 0],
+          [0, 0, 0, 42],
+          [-14, 42, 14, 42]
+        ];
+        localLines.forEach(([x1, y1, x2, y2]) => {
+          const p1 = rot(x1, y1), p2 = rot(x2, y2);
+          addLine(p1.x, p1.y, p2.x, p2.y, 10, gold);
+        });
+      };
+
+      drawGlass(-28, 0, 0.28);
+      drawGlass(28, 0, -0.28);
+
+      addLine(0, -55, 0, -75, 6, sparkle);
+      addLine(-12, -52, -25, -68, 6, sparkle);
+      addLine(12, -52, 25, -68, 6, sparkle);
+
+      return pts;
+    }
+
+    function getCatPoints() {
+      const pts = [];
+      const color = '#ff9ebb';
+      const eyeColor = '#72efdd';
+      const addLine = (x1, y1, x2, y2, steps, c) => {
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          pts.push({ x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t, color: c });
+        }
+      };
+
+      for (let a = 0; a < Math.PI * 2; a += 0.1) {
+        pts.push({ x: Math.cos(a) * 48, y: Math.sin(a) * 42 + 8, color });
+      }
+      addLine(-42, -12, -48, -55, 12, color);
+      addLine(-48, -55, -16, -32, 12, color);
+      addLine(42, -12, 48, -55, 12, color);
+      addLine(48, -55, 16, -32, 12, color);
+
+      for (let a = 0; a < Math.PI * 2; a += 0.4) {
+        pts.push({ x: -18 + Math.cos(a) * 6, y: 2 + Math.sin(a) * 8, color: eyeColor });
+        pts.push({ x: 18 + Math.cos(a) * 6, y: 2 + Math.sin(a) * 8, color: eyeColor });
+      }
+      pts.push({ x: 0, y: 15, color: '#ff4d6d' });
+      addLine(-8, 22, 0, 17, 4, '#fff');
+      addLine(8, 22, 0, 17, 4, '#fff');
+
+      addLine(-35, 12, -62, 6, 6, '#fff');
+      addLine(-35, 20, -62, 22, 6, '#fff');
+      addLine(35, 12, 62, 6, 6, '#fff');
+      addLine(35, 20, 62, 22, 6, '#fff');
+
+      return pts;
+    }
+
+    function spawnExplosion(x, y, type = 'normal', label = '') {
+      const isSpecial = type !== 'normal';
+      playExplosionSound(isSpecial);
+
+      if (type === 'number') {
+        const pts = sampleTextPoints(label, 190);
+        const hue = Math.random() * 360;
+        pts.forEach(pt => {
+          particles.push({
+            x: x + pt.x,
+            y: y + pt.y,
+            vx: (Math.random() - 0.5) * 0.6,
+            vy: (Math.random() - 0.5) * 0.6,
+            alpha: 1,
+            decay: 0.011 + Math.random() * 0.006,
+            color: `hsl(${hue}, 100%, 65%)`,
+            size: 2.6,
+            gravity: 0.035,
+            holdFrames: 38
+          });
+        });
+      } else if (type === 'miku' || type === 'glasses' || type === 'cat') {
+        const pts = type === 'miku' ? getMikuHeadPoints() : (type === 'glasses' ? getGlassesPoints() : getCatPoints());
+        const scale = Math.min(W, H) < 600 ? 1.05 : 1.35;
+        pts.forEach(pt => {
+          particles.push({
+            x: x + pt.x * scale,
+            y: y + pt.y * scale,
+            vx: (Math.random() - 0.5) * 0.5,
+            vy: (Math.random() - 0.5) * 0.5,
+            alpha: 1,
+            decay: 0.008 + Math.random() * 0.005,
+            color: pt.color,
+            size: 2.5,
+            gravity: 0.025,
+            holdFrames: 65
+          });
+        });
+      } else {
+        const hue = Math.random() * 360;
+        const count = 75;
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.1;
+          const speed = Math.random() * 5.5 + 1.5;
+          particles.push({
+            x, y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            alpha: 1,
+            decay: 0.013 + Math.random() * 0.008,
+            color: `hsl(${hue + (Math.random() * 40 - 20)}, 100%, 60%)`,
+            size: 2.3,
+            gravity: 0.06,
+            holdFrames: 0
+          });
+        }
+      }
+    }
+
+    function launchRocket(targetX, targetY, type = 'normal', label = '') {
+      playLaunchSound();
+      const startX = targetX + (Math.random() - 0.5) * 80;
+      rockets.push({
+        x: startX,
+        y: H,
+        targetX,
+        targetY,
+        vy: - (H - targetY) / 42,
+        vx: (targetX - startX) / 42,
+        type,
+        label,
+        color: type === 'miku' ? '#00f5d4' : '#ffd700'
+      });
+    }
+
+    let phase = 'countdown';
+    let countdownNum = 5;
+    let countdownTimer = 0;
+    let textAlpha = 0;
+    let specialTimer = 0;
+    let specialIndex = 0;
+    const specialSequence = ['miku', 'glasses', 'cat'];
+
+    function startSequence() {
+      rockets = [];
+      particles = [];
+      phase = 'countdown';
+      countdownNum = 5;
+      countdownTimer = 20;
+      textAlpha = 0;
+      specialTimer = 0;
+      specialIndex = 0;
+    }
+
+    startSequence();
+
+    function drawGoldenFooter(time) {
+      ctx.save();
+      const footerX = W / 2;
+      const footerY = H - 28;
+
+      ctx.font = "600 18px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      const grad = ctx.createLinearGradient(footerX - 100, footerY, footerX + 100, footerY);
+      grad.addColorStop(0, '#bf953f');
+      grad.addColorStop(0.25, '#fcf6ba');
+      grad.addColorStop(0.5, '#b38728');
+      grad.addColorStop(0.75, '#fbf5b7');
+      grad.addColorStop(1, '#aa771c');
+
+      ctx.shadowColor = 'rgba(255, 215, 0, 0.85)';
+      ctx.shadowBlur = 12 + Math.sin(time * 0.005) * 5;
+      ctx.fillStyle = grad;
+      ctx.fillText('✨ darkmich - 2027 ✨', footerX, footerY);
+
+      magicDust.forEach(d => {
+        d.phase += d.speed;
+        const sparkleAlpha = (Math.sin(d.phase) + 1) / 2;
+        ctx.globalAlpha = sparkleAlpha * 0.9;
+        ctx.fillStyle = '#fff9d6';
+        ctx.beginPath();
+        ctx.arc(footerX + d.offsetX, footerY + d.offsetY, d.size * sparkleAlpha, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.restore();
+    }
+
+    function animate(time) {
+      ctx.fillStyle = 'rgba(5, 5, 12, 0.22)';
+      ctx.fillRect(0, 0, W, H);
+
+      if (phase === 'countdown') {
+        countdownTimer--;
+        if (countdownTimer <= 0) {
+          if (countdownNum > 0) {
+            launchRocket(W / 2, H * 0.42, 'number', String(countdownNum));
+            countdownNum--;
+            countdownTimer = 95;
+          } else {
+            phase = 'celebration';
+            launchRocket(W * 0.3, H * 0.35, 'normal');
+            launchRocket(W * 0.7, H * 0.35, 'normal');
+          }
+        }
+      } else {
+        if (textAlpha < 1) textAlpha += 0.015;
+
+        if (Math.random() < 0.035) {
+          launchRocket(W * (0.1 + Math.random() * 0.8), H * (0.15 + Math.random() * 0.45), 'normal');
+        }
+
+        specialTimer--;
+        if (specialTimer <= 0) {
+          const shape = specialSequence[specialIndex % specialSequence.length];
+          const posX = W * (0.25 + (specialIndex % 3) * 0.25);
+          launchRocket(posX, H * 0.33, shape);
+          specialIndex++;
+          specialTimer = 210;
+        }
+      }
+
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.x += r.vx;
+        r.y += r.vy;
+
+        ctx.fillStyle = r.color;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (r.y <= r.targetY) {
+          spawnExplosion(r.x, r.y, r.type, r.label);
+          rockets.splice(i, 1);
+        }
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        if (p.holdFrames > 0) {
+          p.holdFrames--;
+          p.x += (Math.random() - 0.5) * 0.4;
+          p.y += (Math.random() - 0.5) * 0.4;
+          if (p.holdFrames === 0) {
+            p.vx = (Math.random() - 0.5) * 3.5;
+            p.vy = (Math.random() - 0.5) * 3.5;
+          }
+        } else {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += p.gravity;
+          p.alpha -= p.decay;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(p.alpha, 0);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        if (p.alpha <= 0) particles.splice(i, 1);
+      }
+
+      if (phase === 'celebration') {
+        ctx.save();
+        ctx.globalAlpha = textAlpha;
+        const fontSize = Math.min(W * 0.1, 82);
+        ctx.font = `italic 700 ${fontSize}px 'Brush Script MT', 'Segoe Script', 'Apple Chancery', Georgia, cursive`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = '#ffaa00';
+        ctx.shadowBlur = 25;
+        ctx.fillStyle = '#fff6cc';
+        ctx.fillText('¡Feliz Año Nuevo 2027!', W / 2, H * 0.58);
+        ctx.restore();
+      }
+
+      drawGoldenFooter(time);
+
+      requestAnimationFrame(animate);
+    }
+
+    canvas.addEventListener('click', (e) => {
+      initAudio();
+      spawnExplosion(e.clientX, e.clientY, 'normal');
+    });
+
+    btnAudio.addEventListener('click', () => {
+      initAudio();
+      audioEnabled = !audioEnabled;
+      btnAudio.textContent = audioEnabled ? '🔊 Sonido: ON' : '🔇 Sonido: OFF';
+    });
+
+    btnReiniciar.addEventListener('click', () => {
+      initAudio();
+      startSequence();
+    });
+
+    let mediaRecorder = null;
+    let recordedChunks = [];
+
+    btnGrabar.addEventListener('click', () => {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        return;
+      }
+      initAudio();
+      const stream = canvas.captureStream(30);
+      recordedChunks = [];
+      mediaRecorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) recordedChunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'Feliz_Ano_Nuevo_2027_darkmich.webm';
+        a.click();
+        btnGrabar.textContent = '⏺️ Grabar Video';
+        btnGrabar.classList.remove('grabando');
+      };
+
+      startSequence();
+      mediaRecorder.start();
+      btnGrabar.textContent = '⏹️ Detener y Descargar';
+      btnGrabar.classList.add('grabando');
+    });
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
